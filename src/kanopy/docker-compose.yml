@@ -1,0 +1,91 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # kanopy 1.9.12, a kanban board for projects, todos and ideas
+    # shared between people and their AI agents over MCP,
+    # packaged unmodified from the official acidvegas/kanopy
+    # Docker Hub image (the upstream author's own image),
+    # version-pinned to the 1.9.12 tag for amd64 and arm64
+    # (verified from the Docker Hub API), not latest. kanopy
+    # is ISC licensed (upstream LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); the kanopy name is a trademark
+    # of its owner (see the .lang, disclosed in all 26
+    # languages). One container, no external database: the
+    # default SQLite database lives in the TOS data folder
+    # mounted at /app/data (PostgreSQL is optional upstream
+    # and is not used here).
+    image: acidvegas/kanopy:1.9.12
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is mounted at /app/data. It holds
+    # the SQLite database (kanban.db) and backups. An empty
+    # folder is safe: kanopy creates what it needs on first
+    # start. Keep the folder private and backed up: deleting
+    # it deletes all boards, tasks and accounts.
+    # Privacy: boards, tasks and accounts are stored here on
+    # this NAS only; deleting the app data folder deletes
+    # them (disclosed in all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/app/data
+    # Only the HTTP port is published (8000 inside the
+    # container at <NAS>:19122). Plain HTTP, trusted LAN
+    # only, never expose it directly to the internet: run
+    # it behind an https proxy for remote access (see the
+    # .lang, disclosed in all 26 languages).
+    ports:
+      - "19122:8000"
+    # kanopy is configured only with environment variables.
+    # KANOPY_UPDATE_CHECK=0 disables the upstream update
+    # check (by default the server asks GitHub for the
+    # latest release), so this package makes no automatic
+    # outbound calls and sends no telemetry. KANOPY_HOST is
+    # 0.0.0.0 inside the container; the published port
+    # above decides who can reach it. No credential is set
+    # here: there is no default password. On first start
+    # kanopy prints a one-time setup link in the container
+    # log; open it to create the admin account. Later users
+    # join through single-use invite links from the admin
+    # (disclosed in all 26 languages). Optional GitHub,
+    # Google or OpenID sign-in, ntfy push and team webhooks
+    # are not configured in this package.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - KANOPY_HOST=0.0.0.0
+      - KANOPY_PORT=8000
+      - KANOPY_UPDATE_CHECK=0
+    # The server runs directly as the unprivileged user
+    # 1000:1000 (no root wrapper, no setpriv step). The
+    # image itself sets USER kanopy (uid 1000) and never
+    # runs as root (upstream README: "It never runs as
+    # root: without --user it runs as UID 1000"). kanopy
+    # only needs to read its own files under /app and write
+    # to /app/data; its logs go to the console, so no log
+    # file is written inside the image. No privileged mode,
+    # host networking or device access is needed (8000 is
+    # above the privileged port range). Third-party API
+    # disclosure: the update check is disabled and the
+    # package sends no telemetry; the built-in MCP server
+    # answers only on this LAN port and every tool call
+    # needs a personal API token. This is disclosed in the
+    # .lang in all 26 languages.
+    user: "1000:1000"
+    # Healthcheck: the image ships its own healthcheck
+    # (python urllib GET /health, which answers "ok" while
+    # the database responds). The probe below repeats that
+    # same real HTTP probe explicitly so the TOS installer
+    # and verify gate can see it: it opens a real HTTP
+    # connection to 127.0.0.1:8000/health and requires a
+    # 200 reply. start_period covers first-start
+    # initialisation.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('KANOPY_PORT', '8000') + '/health', timeout=4)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 19122
+    protocol: http
